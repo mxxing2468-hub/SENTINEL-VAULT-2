@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kagiri GhostVault | Magic Link</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <style>
+        :root { --bg: #09090b; --card: #18181b; --text: #fafafa; --accent: #3b82f6; --border: #27272a; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 20px; }
+        .container { max-width: 420px; margin: auto; }
+        .app-card { background: var(--card); padding: 25px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        input, textarea { width: 100%; padding: 12px; margin: 10px 0; background: #09090b; color: #fff; border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+        .btn-vault { background: var(--accent); color: white; border: none; padding: 14px; border-radius: 6px; width: 100%; cursor: pointer; font-weight: 600; margin-top: 10px; }
+        .note-item { background: #09090b; padding: 15px; border-radius: 8px; margin-top: 15px; border-left: 4px solid var(--accent); }
+        .link-box { background: rgba(59, 130, 246, 0.1); border: 1px dashed var(--accent); padding: 10px; border-radius: 6px; font-size: 0.7rem; margin-top: 15px; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="loginScreen" class="app-card" style="margin-top: 50px;">
+        <h2 style="text-align: center; font-size: 1.2rem; color: var(--accent);">GHOSTVAULT AUTH</h2>
+        <input type="password" id="pinInput" placeholder="Enter 4-Digit PIN" maxlength="4" style="text-align: center; letter-spacing: 5px;">
+        <button class="btn-vault" onclick="unlockWithPin()">UNLOCK VAULT</button>
+        <p id="errorMsg" style="color:#ef4444; font-size:0.7rem; text-align:center; display:none; margin-top:10px;">Access Denied</p>
+    </div>
+
+    <div id="mainApp" style="display: none;">
+        <div class="app-card">
+            <h3 style="font-size: 1rem; margin-top: 0;">Create Secret Note</h3>
+            <input type="text" id="noteTitle" placeholder="Title">
+            <textarea id="noteContent" rows="3" placeholder="Encrypted content..."></textarea>
+            <button class="btn-vault" onclick="saveNote()">SECURE SAVE</button>
+
+            <div id="noteList"></div>
+
+            <hr style="border:0; border-top:1px solid var(--border); margin: 25px 0;">
+            
+            <div class="link-box">
+                <strong>🔗 Your Magic Link:</strong>
+                <p id="magicLinkText">Unlock required...</p>
+                <button onclick="copyMagicLink()" style="background:var(--accent); color:white; border:none; border-radius:4px; padding:4px 8px; font-size:0.6rem; cursor:pointer;">Copy Link</button>
+            </div>
+
+            <button onclick="location.href=window.location.pathname" style="background:none; color:#71717a; border:none; width:100%; font-size:0.7rem; margin-top:20px; cursor:pointer;">SECURE LOGOUT</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let activeKey = ""; // The key used for the current session
+
+    window.onload = function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('key');
+        
+        // If a magic link token exists in the URL
+        if (token) {
+            const savedPin = localStorage.getItem('vault_pin');
+            // We use the PIN as the validator. The token in the URL must match the saved PIN.
+            if (token === savedPin) {
+                activeKey = token;
+                launchVault();
+            } else {
+                document.getElementById('errorMsg').style.display = 'block';
+                document.getElementById('errorMsg').innerText = "Invalid Magic Link.";
+            }
+        }
+    };
+
+    function unlockWithPin() {
+        const input = document.getElementById('pinInput').value;
+        const saved = localStorage.getItem('vault_pin');
+
+        if (!saved) {
+            localStorage.setItem('vault_pin', input);
+            activeKey = input;
+            launchVault();
+        } else if (input === saved) {
+            activeKey = input;
+            launchVault();
+        } else {
+            document.getElementById('errorMsg').style.display = 'block';
+        }
+    }
+
+    function launchVault() {
+        document.getElementById('loginScreen').style.display = 'none';
+        document.getElementById('mainApp').style.display = 'block';
+        
+        // Generate the magic link display
+        const baseUrl = window.location.origin + window.location.pathname;
+        document.getElementById('magicLinkText').innerText = `${baseUrl}?key=${activeKey}`;
+        
+        renderNotes();
+    }
+
+    function copyMagicLink() {
+        const text = document.getElementById('magicLinkText').innerText;
+        navigator.clipboard.writeText(text);
+        alert("Magic Link copied! Save this in a safe place to unlock without a PIN.");
+    }
+
+    function saveNote() {
+        const t = document.getElementById('noteTitle').value;
+        const c = document.getElementById('noteContent').value;
+        if (t && c && activeKey) {
+            const encrypted = CryptoJS.AES.encrypt(c, activeKey).toString();
+            let vault = JSON.parse(localStorage.getItem('ghost_notes_v51') || '[]');
+            vault.push({ title: t, data: encrypted });
+            localStorage.setItem('ghost_notes_v51', JSON.stringify(vault));
+            renderNotes();
+            document.getElementById('noteTitle').value = '';
+            document.getElementById('noteContent').value = '';
+        }
+    }
+
+    function renderNotes() {
+        const list = document.getElementById('noteList');
+        const vault = JSON.parse(localStorage.getItem('ghost_notes_v51') || '[]');
+        list.innerHTML = '';
+        vault.forEach(n => {
+            try {
+                const bytes = CryptoJS.AES.decrypt(n.data, activeKey);
+                const text = bytes.toString(CryptoJS.enc.Utf8);
+                list.innerHTML += `<div class="note-item"><strong>${n.title}</strong><br><small>${text}</small></div>`;
+            } catch(e) { /* Skip if decryption fails */ }
+        });
+    }
+</script>
+</body>
+</html>
